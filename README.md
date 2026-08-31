@@ -1,166 +1,179 @@
 # SSH Quota Guard
 
-أداة لمراقبة استهلاك البيانات (Data Traffic) لكل مستخدم SSH على حدة على سيرفر Debian/Ubuntu، وحظر/حذف الحساب تلقائياً عند تجاوز الحد المسموح.
+A tool for monitoring per-user data traffic for each SSH user individually on a Debian/Ubuntu server, and automatically blocking/deleting the account once the allowed limit is exceeded.
 
-تأتي الأداة الآن مع **لوحة تحكم ويب** مودرن (وضع ليلي/نهاري، بورت 8001، محمية بيوزر وباسورد) بجانب لوحة الترمينال التفاعلية القديمة التي لا تزال متاحة. راجع قسم "لوحة تحكم الويب" أدناه.
+The tool now comes with a modern **web dashboard** (light/dark mode, port 8001, protected by username and password) alongside the older interactive terminal dashboard, which is still available. See the "Web Dashboard" section below.
 
-## آلية العمل (باختصار)
+## How It Works (Briefly)
 
-- تعتمد على **iptables (جدول mangle) + owner module + CONNMARK** لربط UID كل مستخدم بحركة المرور الصادرة والواردة معاً (وليس فقط OUTPUT كما في الحيل التقليدية).
-- عداد استهلاك **تراكمي** يُخزَّن بملف نصي لكل مستخدم، لأن الحد عندك شهري/سنوي وليس لحظياً.
-- عند التجاوز: تبدأ **فترة سماح** (`GRACE_PERIOD_SECONDS`، افتراضياً 15 دقيقة) تُسجَّل باللوق كتحذير، وبعد انتهائها فقط يتم قطع الجلسات فوراً (`pkill`)، ثم تنفيذ `BLOCK_ACTION` (حذف أو تجميد)، ومحاولة تنظيف سطره من ملف قاعدة بيانات لوحة SSH Plus بأمان.
-- **نسخة احتياطية تلقائية** (`AUTO_BACKUP`) لملف `users.conf` ومجلد `data/` تُؤخذ قبل أي عملية حساسة (حظر فعلي، إضافة/تعديل/حذف/تصفير مستخدم)، مع الاحتفاظ بعدد محدود من أحدث النسخ فقط.
-- **قفل مشترك (global lock)** بين `guard.sh` و`manage_user.sh` و`setup_rules.sh` يمنع أي تعارض لو اتشغّلوا في نفس اللحظة.
-- **تحقق من صحة كل اسم مستخدم** قبل استخدامه في أي أمر iptables/sed/grep، لمنع أي سطر تالف في `users.conf` من كسر الأداة.
-- كل شيء مُسجَّل بملف لوق مفصّل.
+- Relies on **iptables (mangle table) + owner module + CONNMARK** to tie each user's UID to both outbound and inbound traffic together (not just OUTPUT as in traditional tricks).
+- A **cumulative** usage counter is stored in a text file per user, since your limit is monthly/yearly, not instantaneous.
+- On exceeding the limit: a **grace period** begins (`GRACE_PERIOD_SECONDS`, 15 minutes by default) and is logged as a warning; only after it ends are sessions terminated immediately (`pkill`), followed by executing `BLOCK_ACTION` (delete or lock), and safely attempting to clean up the user's row from the SSH Plus panel's database file.
+- **Automatic backup** (`AUTO_BACKUP`) of the `users.conf` file and the `data/` folder is taken before any sensitive operation (an actual block, or adding/editing/deleting/resetting a user), keeping only a limited number of the most recent backups.
+- A **shared (global) lock** between `guard.sh`, `manage_user.sh`, and `setup_rules.sh` prevents any conflict if they run at the same moment.
+- **Validation of every username** before it's used in any iptables/sed/grep command, to prevent a corrupted line in `users.conf` from breaking the tool.
+- Everything is recorded in a detailed log file.
 
-## التثبيت
+## Installation
 
 ```bash
 sudo bash install.sh
 ```
 
-هذا يقوم بـ:
-1. نسخ الأداة إلى `/opt/ssh-quota-guard`
-2. تفعيل قواعد iptables لأي مستخدمين موجودين مسبقاً في `conf/users.conf`
-3. إضافة مهمة Cron تعمل كل 5 دقائق (`/etc/cron.d/ssh-quota-guard`)
-4. إضافة مهمة `@reboot` لإعادة تفعيل القواعد تلقائياً بعد أي إعادة تشغيل للسيرفر
+This will:
+1. Copy the tool to `/opt/ssh-quota-guard`
+2. Activate iptables rules for any users already present in `conf/users.conf`
+3. Add a cron job that runs every 5 minutes (`/etc/cron.d/ssh-quota-guard`)
+4. Add an `@reboot` job to automatically re-activate the rules after any server restart
 
-## إلغاء التثبيت
+## Uninstalling
 
 ```bash
 sudo bash uninstall.sh
 ```
 
-يطلب كتابة `DELETE` للتأكيد (أو مرّر `--yes`/`-y` لتخطي التأكيد في سكربتات آلية)، ثم يقوم بـ:
-1. إيقاف وحذف خدمة لوحة الويب (`ssh-quota-guard-web.service`).
-2. إيقاف وحذف مهمة الـ cron أولاً (حتى لا يعمل `guard.sh` أثناء الإزالة).
-3. تنظيف قواعد iptables الخاصة بكل مستخدم مراقَب في `users.conf` بشكل صحيح (سلاسل فردية قبل السلاسل الرئيسية)، مع فحص إضافي عن أي سلاسل `QUOTA_*` متبقية.
-4. حذف السلاسل الرئيسية (`QUOTA_OUT_MARK` / `QUOTA_IN_RESTORE`) وجَمباتها من `OUTPUT`/`INPUT`.
-5. أخذ نسخة احتياطية أخيرة من `users.conf` والبيانات واللوق وبيانات دخول اللوحة في `/root/ssh-quota-guard-uninstall-backup-<timestamp>/` **خارج** مجلد التثبيت (لا تُحذف تلقائياً، احذفها يدوياً لاحقاً إن أردت).
-6. حذف مجلد التثبيت `/opt/ssh-quota-guard` بالكامل.
+It asks you to type `DELETE` to confirm (or pass `--yes`/`-y` to skip confirmation in automated scripts), then it will:
+1. Stop and remove the web dashboard service (`ssh-quota-guard-web.service`).
+2. Stop and remove the cron job first (so `guard.sh` doesn't run during removal).
+3. Properly clean up the iptables rules for every monitored user in `users.conf` (individual chains before the main chains), with an additional check for any leftover `QUOTA_*` chains.
+4. Delete the main chains (`QUOTA_OUT_MARK` / `QUOTA_IN_RESTORE`) and their jumps from `OUTPUT`/`INPUT`.
+5. Take one final backup of `users.conf`, the data, the log, and the dashboard's login credentials into `/root/ssh-quota-guard-uninstall-backup-<timestamp>/`, **outside** the installation folder (it is not deleted automatically — remove it manually later if you want).
+6. Delete the entire installation folder `/opt/ssh-quota-guard`.
 
-**مهم:** هذا السكربت **لا يحذف أي حساب مستخدم فعلي من النظام** ولا يتراجع عن أي حذف سابق نفّذته `guard.sh` (`userdel -r` نهائي). فقط يوقف مراقبة المستخدمين الموجودين حالياً ويزيل قواعد الجدار الناري الخاصة بالأداة ومجلد تثبيتها ولوحة الويب.
+**Important:** this script **does not delete any actual user account from the system**, and it does not undo any deletion `guard.sh` already performed (`userdel -r` is final). It only stops monitoring the currently tracked users and removes the tool's firewall rules, installation folder, and web dashboard.
 
-## تحديث تثبيت موجود
+## Updating an Existing Installation
 
-لو الأداة مثبَّتة ومُشغَّلة بالفعل على السيرفر وتريد تطبيق تحديثات جديدة (كود اللوحة، سكربتات bin) بدون فقد أي بيانات:
+If the tool is already installed and running on the server and you want to apply new updates (dashboard code, bin scripts) without losing any data:
 
 ```bash
 sudo ./update.sh
 ```
 
-هذا السكربت **آمن على أي تثبيت شغّال حالياً** ولا يمس إطلاقاً: `users.conf`، مجلد `data/` (الاستهلاك التراكمي)، `logs/`، `backups/`، أو بيانات دخول لوحة الويب (`webui_auth.conf`). فقط يحدّث:
-- سكربتات `bin/*.sh` و `bin/*.py`
-- ملفات لوحة الويب `web/*`
-- خدمة systemd (ويعيد تشغيلها لتطبيق كود السيرفر الجديد، محافظاً على نفس البورت المضبوط مسبقاً)
-- يدمج أي مفتاح إعداد جديد أُضيف إلى `settings.conf` في المصدر دون حذف أو استبدال قيمك الحالية
+This script is **safe on any currently running installation** and never touches: `users.conf`, the `data/` folder (cumulative usage), `logs/`, `backups/`, or the web dashboard's login credentials (`webui_auth.conf`). It only updates:
+- the `bin/*.sh` and `bin/*.py` scripts
+- the web dashboard files `web/*`
+- the systemd service (and restarts it to apply the new server code, keeping the same previously configured port)
+- it merges any new setting key added to `settings.conf` in the source, without deleting or overwriting your existing values
 
-يأخذ أيضاً نسخة احتياطية إضافية تلقائية في `backups/pre_update_<timestamp>/` قبل أي تعديل.
+It also automatically takes an extra backup into `backups/pre_update_<timestamp>/` before making any change.
 
-## لوحة تحكم الويب
+## Web Dashboard
 
-بعد التثبيت، تفتح لوحة تحكم ويب مودرن (وضع ليلي/نهاري، تصميم متجاوب) على:
+After installation, a modern web dashboard (light/dark mode, responsive design) opens at:
 
 ```
-http://<IP_السيرفر>:8001
+http://<SERVER_IP>:8001
 ```
 
-- يُطلب منك أثناء التثبيت تحديد يوزر وباسورد لدخول اللوحة (منفصلين تماماً عن حسابات SSH نفسها).
-- يمكنك تغيير هذه البيانات لاحقاً من داخل اللوحة نفسها (تبويب "الإعدادات" → "تغيير بيانات دخول اللوحة")، أو من الترمينال:
+- During installation you're asked to set a username and password for accessing the dashboard (completely separate from the SSH accounts themselves).
+- You can change these credentials later from within the dashboard itself (the "Settings" tab → "Change dashboard login credentials"), or from the terminal:
   ```bash
   sudo python3 /opt/ssh-quota-guard/bin/set_webui_creds.py <username> <password>
   ```
-- اللوحة تعمل كخدمة `systemd` دائمة (`ssh-quota-guard-web.service`) تُعاد تلقائياً عند إعادة تشغيل السيرفر:
+- The dashboard runs as a persistent `systemd` service (`ssh-quota-guard-web.service`) that automatically restarts when the server reboots:
   ```bash
-  sudo systemctl status ssh-quota-guard-web    # الحالة
-  sudo systemctl restart ssh-quota-guard-web   # إعادة تشغيل
-  sudo journalctl -u ssh-quota-guard-web -f    # متابعة لوق الخدمة
+  sudo systemctl status ssh-quota-guard-web    # status
+  sudo systemctl restart ssh-quota-guard-web   # restart
+  sudo journalctl -u ssh-quota-guard-web -f    # follow the service log
   ```
-- كل عملية إدارية في اللوحة (إضافة/تعديل/تصفير/إيقاف مستخدم، تشغيل الفحص، مزامنة iptables) تُنفَّذ فعلياً عبر استدعاء نفس سكربتات bash الأصلية (`manage_user.sh`, `guard.sh`, `setup_rules.sh`) — لا يوجد أي منطق مضاعف أو مختلف بين اللوحة وسطر الأوامر.
-- **مهم أمنياً:** المنفذ 8001 مفتوح على كل الواجهات افتراضياً. إن كان السيرفر معرّضاً مباشرة للإنترنت، يُفضّل تقييد الوصول له عبر جدار الحماية (مثلاً `ufw allow from <IP_موثوق> to any port 8001`) أو استخدام VPN/SSH tunnel للوصول له بدل فتحه للعامة.
+- Every administrative action in the dashboard (adding/editing/resetting/stopping a user, running a scan, syncing iptables) is actually carried out by calling the same original bash scripts (`manage_user.sh`, `guard.sh`, `setup_rules.sh`) — there is no duplicated or divergent logic between the dashboard and the command line.
+- **Security note:** port 8001 is open on all interfaces by default. If the server is directly exposed to the internet, it's best to restrict access to it via the firewall (e.g. `ufw allow from <trusted_IP> to any port 8001`) or use a VPN/SSH tunnel to access it instead of opening it publicly.
 
-## الاستخدام اليومي (بعد التثبيت)
+## Daily Usage (After Installation)
 
-### لوحة التحكم التفاعلية (الأسهل)
+### Interactive Dashboard (Easiest)
 
 ```bash
 sudo /opt/ssh-quota-guard/bin/dashboard.sh
 ```
 
-قائمة أرقام تفاعلية من الترمينال مباشرة، بتغطي كل عمليات الأداة (عرض المستخدمين، تقرير الاستهلاك، إضافة/تعديل/حذف/تصفير مستخدم، تشغيل الفحص يدوياً، مزامنة قواعد iptables، متابعة اللوق، وحتى استعادة نسخة احتياطية) من غير ما تحتاج تحفظ أي أمر. تقدر تفضل فاتحها وتتنقل بالأرقام لحد ما تختار "خروج".
+An interactive numbered menu right from the terminal, covering all the tool's operations (viewing users, a usage report, adding/editing/deleting/resetting a user, running a manual scan, syncing iptables rules, following the log, and even restoring a backup) without needing to memorize any command. You can just leave it open and navigate by number until you choose "exit".
 
-### إضافة مستخدم جديد بعد إنشائه من لوحة SSH Plus
+### Adding a New User After Creating Them in the SSH Plus Panel
 
 ```bash
 sudo /opt/ssh-quota-guard/bin/manage_user.sh add ali 5000
 ```
-(هنا `ali` هو اسم المستخدم و`5000` يعني 5000 ميجابايت = ~5GB)
+(here `ali` is the username and `5000` means 5000 megabytes = ~5GB)
 
-### تعديل حد مستخدم موجود
+### Editing an Existing User's Limit
 
 ```bash
 sudo /opt/ssh-quota-guard/bin/manage_user.sh update ali 10000
 ```
 
-### إيقاف مراقبة مستخدم (بدون حذف حسابه من النظام)
+### Stopping Monitoring for a User (Without Deleting Their System Account)
 
 ```bash
 sudo /opt/ssh-quota-guard/bin/manage_user.sh remove ali
 ```
 
-### تصفير الاستهلاك عند تجديد الاشتراك (شهري/سنوي)
+### Resetting Usage on Subscription Renewal (Monthly/Yearly)
 
 ```bash
 sudo /opt/ssh-quota-guard/bin/manage_user.sh reset ali
 ```
 
-**مهم:** بما إن اللوحة (SSH Plus) هي المتحكمة بتاريخ انتهاء الحساب، وأنت ذكرت إن الحد عندك على البيانات فقط بغض النظر عن المدة — الأداة **لا تُصفّر الاستهلاك تلقائياً**. عليك تشغيل أمر `reset` يدوياً (أو ربطه بسكربت تجديد الاشتراك عندك إن وُجد) كل ما تجدد اشتراك مستخدم، وإلا سيبقى استهلاكه القديم متراكماً.
+**Important:** since the panel (SSH Plus) is what controls the account's expiration date, and you mentioned that your limit is on data only, regardless of duration — the tool **does not reset usage automatically**. You need to run the `reset` command manually (or hook it into your own subscription renewal script, if you have one) every time a user's subscription is renewed, otherwise their old usage will keep accumulating.
 
-### عرض حالة مستخدم معيّن
+### Viewing a Specific User's Status
 
 ```bash
 sudo /opt/ssh-quota-guard/bin/manage_user.sh status ali
 ```
 
-### عرض قائمة كل المستخدمين المراقَبين
+### Listing All Monitored Users
 
 ```bash
 sudo /opt/ssh-quota-guard/bin/manage_user.sh list
 ```
 
-### تقرير مرئي بشريط تقدم لكل مستخدم
+### Visual Report with a Progress Bar for Each User
 
 ```bash
 sudo /opt/ssh-quota-guard/bin/report.sh
 ```
 
-### متابعة اللوق مباشرة
+### Following the Log Live
 
 ```bash
 tail -f /opt/ssh-quota-guard/logs/guard.log
 ```
 
-## ملفات الإعداد
+## Configuration Files
 
-- `conf/users.conf` — قائمة `username:limit_mb` (يُفضّل عدم تعديله يدوياً، استخدم `manage_user.sh` أو لوحة الويب)
-- `conf/webui_auth.conf` — بيانات دخول لوحة الويب (يوزر + هاش كلمة مرور مُملّح، لا تُخزَّن كلمة المرور نفسها أبداً). لا تعدّله يدوياً، استخدم `set_webui_creds.py` أو تبويب الإعدادات داخل اللوحة.
-- `conf/settings.conf` — الإعدادات العامة، أهمها:
-  - `BLOCK_ACTION="delete"` — حذف نهائي (الافتراضي حسب طلبك). غيّرها لـ `"lock"` لو حبيت تجميد الحساب فقط بدل حذفه بشكل نهائي.
-  - `CLEAN_PANEL_DB="yes"` و `PANEL_DB_FILE="/root/users.db"` — تنظيف سطر المستخدم من ملف قاعدة بيانات اللوحة تلقائياً بعد الحذف.
-  - `GRACE_PERIOD_SECONDS=900` — مهلة (بالثواني) بين لحظة اكتشاف التجاوز وتنفيذ الحظر الفعلي. تعطيها فرصة لرفع الحد يدوياً لو كان التجاوز غير متوقع، بدل حذف/قفل فوري لا رجعة فيه. ضعها `0` للعودة للسلوك القديم (تنفيذ فوري).
-  - `AUTO_BACKUP="yes"` و`BACKUP_DIR` و`BACKUP_RETENTION_COUNT=20` — نسخ احتياطي تلقائي لـ `users.conf` ومجلد `data/` قبل أي عملية حساسة.
-  - `MAX_LOCK_WAIT_SECONDS=30` — أقصى مدة ينتظرها `manage_user.sh`/`setup_rules.sh` للحصول على القفل المشترك قبل الاستسلام.
+- `conf/users.conf` — a list of `username:limit_mb` (it's best not to edit this manually — use `manage_user.sh` or the web dashboard)
+- `conf/webui_auth.conf` — the web dashboard's login credentials (username + a salted password hash; the password itself is never stored). Don't edit this manually — use `set_webui_creds.py` or the Settings tab inside the dashboard.
+- `conf/settings.conf` — general settings, most importantly:
+  - `BLOCK_ACTION="delete"` — permanent deletion (the default, per your request). Change it to `"lock"` if you'd rather just lock the account instead of permanently deleting it.
+  - `CLEAN_PANEL_DB="yes"` and `PANEL_DB_FILE="/root/users.db"` — automatically clean up the user's row from the panel's database file after deletion.
+  - `GRACE_PERIOD_SECONDS=900` — the delay (in seconds) between the moment the overage is detected and the actual block being executed. It gives you a window to manually raise the limit if the overage was unexpected, instead of an immediate, irreversible delete/lock. Set it to `0` to go back to the old behavior (immediate execution).
+  - `AUTO_BACKUP="yes"` and `BACKUP_DIR` and `BACKUP_RETENTION_COUNT=20` — automatic backup of `users.conf` and the `data/` folder before any sensitive operation.
+  - `MAX_LOCK_WAIT_SECONDS=30` — the maximum time `manage_user.sh`/`setup_rules.sh` will wait to acquire the shared lock before giving up.
 
-## تنبيهات مهمة جداً قبل الاستخدام الفعلي
+## Very Important Notes Before Real-World Use
 
-0. **تنبيه هام: تشغيل تحت cron مقابل التشغيل اليدوي.** بيئة cron الافتراضية على أغلب أنظمة Debian/Ubuntu تُشغّل الأوامر بمتغيّر `PATH` محدود جداً (غالباً `/usr/bin:/bin` فقط)، بينما أوامر أساسية تعتمد عليها الأداة مثل `userdel` و`usermod` تقع فعلياً في `/usr/sbin`. الأداة تحل هذه المشكلة تلقائياً بتثبيت `PATH` كامل وصريح داخل `common.sh`، وتتحقق من وجود كل الأوامر المطلوبة (`userdel`, `usermod`, `passwd`, `pkill`, `iptables`, `flock`, `awk`) عند بدء أي سكربت وتُخرِج رسالة `[FATAL]` واضحة فوراً لو أي أمر منها غير موجود، بدل فشل صامت لاحق يظهر فقط كسلوك مختلف بين التشغيل اليدوي والتلقائي (كأن يحصل القطع دون حذف فعلي للحساب). راقب `logs/guard.log` بعد إضافة cron لأول مرة للتأكد من عدم ظهور أي رسالة `[FATAL]` بهذا الخصوص.
+0. **Important note: running under cron vs. running manually.** The default cron environment on most Debian/Ubuntu systems runs commands with a very limited `PATH` variable (often just `/usr/bin:/bin`), while essential commands the tool depends on, like `userdel` and `usermod`, actually live in `/usr/sbin`. The tool solves this automatically by setting a full, explicit `PATH` inside `common.sh`, and checks that every required command (`userdel`, `usermod`, `passwd`, `pkill`, `iptables`, `flock`, `awk`) exists at the start of any script, immediately printing a clear `[FATAL]` message if one is missing — instead of a silent failure later that only shows up as different behavior between manual and automatic runs (like a session being cut without the account actually being deleted). Watch `logs/guard.log` after adding the cron job for the first time to make sure no `[FATAL]` message like this appears.
 
-1. **اختبر أولاً على مستخدم تجريبي واحد** بحد صغير جداً (مثلاً 5 ميجابايت) وراقب سلوك الأداة كاملاً (فترة السماح + التحذير باللوق + القطع + الحذف + تنظيف iptables) قبل تفعيلها على حسابات حقيقية، لأن `BLOCK_ACTION=delete` **إجراء نهائي لا رجعة فيه** حتى مع وجود فترة السماح ونسخ الاحتياط.
-   - أثناء فترة السماح ستظهر بملف اللوق رسائل `WARN` توضح أن المستخدم تجاوز حده والوقت المتبقي قبل التنفيذ الفعلي. راقب هذه الرسائل بـ `tail -f logs/guard.log` لتفهم توقيت التنفيذ الحقيقي.
-   - النسخ الاحتياطية التلقائية (`backups/`) تحفظ حالة `users.conf` والاستهلاك قبل كل عملية حساسة، لكنها **لا تسترجع حساب مستخدم محذوف من النظام نفسه** (`userdel -r` يمسح المستخدم فعلياً من لينكس بغض النظر عن نسخ الأداة الاحتياطية).
-2. الحذف بـ `userdel -r` **يمسح المجلد الرئيسي للمستخدم بالكامل**. تأكد أن اللوحة لا تخزّن شيئاً مهماً هناك تحتاجه لاحقاً.
-2.1. **تنظيف تلقائي لـ users.conf بعد الحذف الفعلي.** عند تنفيذ `BLOCK_ACTION=delete` بنجاح، الأداة تُزيل سطر المستخدم تلقائياً من `conf/users.conf` بعد الحذف (مسجَّل باللوق)، حتى لا يظل مسجَّلاً في قائمة المراقبة إلى الأبد ويظهر كل دورة رسالة "غير موجود على النظام، تخطي" بلا فائدة. أما مع `BLOCK_ACTION=lock` فيبقى السطر عمداً في `users.conf` لأن الحساب لا يزال موجوداً على النظام (مجمّداً فقط) وقد يُفتح يدوياً لاحقاً.
-3. لم أتمكن من التحقق من الصيغة الداخلية الدقيقة لملف `/root/users.db` الخاص بلوحتك (v3.0.1)، لذلك آلية `clean_panel_db_entry` تعمل بحذر (نسخة احتياطية تلقائية + مطابقة اسم المستخدم ككلمة كاملة فقط). راجع أول تشغيل فعلي يدوياً للتأكد أنها حذفت السطر الصحيح ولم تكسر باقي الملف. لو لاحظت مشكلة، عطّل `CLEAN_PANEL_DB` مؤقتاً واعتمد فقط على حذف حساب النظام (يكفي غالباً لاختفاء المستخدم من اللوحة).
-4. تأكد أن قواعد iptables الجديدة لا تتعارض مع أي قواعد NAT/Redirect تستخدمها اللوحة لبورت الـ Websocket (راجع `iptables -t nat -L -n -v` قبل التثبيت).
-5. الدقة القصوى للأداة مرتبطة بأن يكون الترافيك فعلاً عبر عمليات تابعة لـ UID المستخدم مباشرة (SSH tunnel عادي). لو استخدمت اللوحة أي وسيط/بروكسي يعمل بصلاحية مستخدم مشترك (مثل `nobody` أو مستخدم خدمة موحّد) لكل الاتصالات، فالعدّ لن يكون دقيقاً بالكامل لأن كل الترافيك سيُنسب لـ UID ذلك الوسيط بدل المستخدم الحقيقي. لاحظت بالسيرفر ملفات `open.py` و`proxy.py` داخل `/etc/SSHPlus` — يُستحسن تتأكد هل هذي تعمل بصلاحية كل مستخدم بشكل منفصل أم بصلاحية موحدة، لأن هذا يؤثر مباشرة على دقة القياس.
+1. **Test first on a single trial user** with a very small limit (e.g. 5 megabytes) and watch the tool's full behavior (grace period + log warning + cutoff + deletion + iptables cleanup) before enabling it on real accounts, because `BLOCK_ACTION=delete` is a **final, irreversible action**, even with the grace period and backups in place.
+   - During the grace period, `WARN` messages will appear in the log file showing that the user has exceeded their limit and how much time remains before actual execution. Watch these messages with `tail -f logs/guard.log` to understand the real execution timing.
+   - The automatic backups (`backups/`) preserve the state of `users.conf` and usage before every sensitive operation, but they **cannot restore a user account that was deleted from the system itself** (`userdel -r` actually erases the user from Linux, regardless of the tool's own backups).
+2. Deletion via `userdel -r` **completely wipes the user's home directory**. Make sure the panel isn't storing anything important there that you'll need later.
+2.1. **Automatic cleanup of users.conf after an actual deletion.** When `BLOCK_ACTION=delete` executes successfully, the tool automatically removes the user's line from `conf/users.conf` after deletion (logged), so it doesn't stay registered in the monitoring list forever and produce a useless "not found on system, skipping" message every cycle. With `BLOCK_ACTION=lock`, however, the line intentionally stays in `users.conf`, because the account still exists on the system (just locked) and may be manually unlocked later.
+3. I wasn't able to verify the exact internal format of your panel's `/root/users.db` file (v3.0.1), so the `clean_panel_db_entry` mechanism operates cautiously (automatic backup + matching the username as a whole word only). Manually check the first real run to make sure it deleted the correct line and didn't break the rest of the file. If you notice a problem, temporarily disable `CLEAN_PANEL_DB` and rely only on the system account deletion (which is usually enough to make the user disappear from the panel).
+4. Make sure the new iptables rules don't conflict with any NAT/Redirect rules your panel uses for the Websocket port (check `iptables -t nat -L -n -v` before installing).
+5. The tool's accuracy depends entirely on the traffic actually going through processes running directly under the user's own UID (a normal SSH tunnel). If the panel uses any intermediary/proxy that runs under a shared user privilege (like `nobody` or a unified service user) for all connections, the counting will not be fully accurate, because all traffic will be attributed to that intermediary's UID instead of the real user. I noticed `open.py` and `proxy.py` files inside `/etc/SSHPlus` on the server — it's worth checking whether these run under each user's own privilege separately or under a unified privilege, since this directly affects measurement accuracy.
+
+---
+
+> ⚠️ **Warning — Required Prerequisite:** this tool assumes an existing **SSH Plus** panel installation on the server. You **must install SSH Plus first**, before running `install.sh`. This tool does not create SSH accounts or manage subscriptions/expiration on its own — it only monitors and enforces data limits on top of accounts that already exist through SSH Plus.
+
+---
+
+<div align="center">
+
+Built with 💛 by **Hadi Gold**
+from **WORM SYSTEM**
+
+</div>
