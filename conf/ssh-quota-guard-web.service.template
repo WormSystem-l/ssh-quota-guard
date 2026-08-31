@@ -1,0 +1,17 @@
+[Unit]
+Description=SSH Quota Guard - Web UI Dashboard
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 __INSTALL_DIR__/bin/webui_server.py
+Restart=always
+RestartSec=3
+User=root
+Environment=SQG_WEB_PORT=8001
+Environment=SQG_WEB_HOST=0.0.0.0
+StandardOutput=append:__INSTALL_DIR__/logs/webui.log
+StandardError=append:__INSTALL_DIR__/logs/webui.log
+
+[Install]
+WantedBy=multi-user.target

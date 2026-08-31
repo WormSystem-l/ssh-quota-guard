@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SSH Quota Guard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f3f5f9; --bg-2:#e9ecf3; --surface:#ffffff; --surface-2:#f7f8fb;
+  --border:#e3e7ef; --text:#171a21; --text-dim:#5c6270; --text-faint:#8890a0;
+  --accent:#5b6cff; --accent-2:#7c8cff; --accent-glow:rgba(91,108,255,.28);
+  --green:#17a673; --green-bg:rgba(23,166,115,.12);
+  --yellow:#d99a1b; --yellow-bg:rgba(217,154,27,.13);
+  --red:#e5484d; --red-bg:rgba(229,72,77,.12);
+  --shadow-sm:0 1px 2px rgba(20,25,40,.05), 0 1px 1px rgba(20,25,40,.03);
+  --shadow-md:0 8px 24px rgba(20,25,40,.08), 0 2px 6px rgba(20,25,40,.05);
+  --shadow-lg:0 24px 60px rgba(20,25,40,.14), 0 8px 20px rgba(20,25,40,.08);
+  --radius:18px; --radius-sm:12px; --radius-lg:26px;
+}
+html[data-theme="dark"]{
+  --bg:#0b0d13; --bg-2:#12151d; --surface:#151822; --surface-2:#1b1f2b;
+  --border:#262b3a; --text:#eef0f6; --text-dim:#a3a9ba; --text-faint:#6b7182;
+  --accent:#7c8cff; --accent-2:#96a3ff; --accent-glow:rgba(124,140,255,.35);
+  --green:#3ddc9b; --green-bg:rgba(61,220,155,.12);
+  --yellow:#f2b93d; --yellow-bg:rgba(242,185,61,.13);
+  --red:#ff6b6f; --red-bg:rgba(255,107,111,.14);
+  --shadow-sm:0 1px 2px rgba(0,0,0,.3);
+  --shadow-md:0 10px 30px rgba(0,0,0,.45), 0 2px 8px rgba(0,0,0,.3);
+  --shadow-lg:0 30px 70px rgba(0,0,0,.55), 0 10px 24px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box; margin:0; padding:0;}
+body{
+  font-family:'Cairo',sans-serif; background:
+    radial-gradient(1200px 600px at 15% -10%, var(--accent-glow), transparent 55%),
+    radial-gradient(900px 500px at 110% 10%, rgba(124,140,255,.10), transparent 50%),
+    var(--bg);
+  background-attachment:fixed;
+  color:var(--text); min-height:100vh; transition:background .4s ease, color .3s ease;
+}
+::selection{background:var(--accent); color:#fff;}
+::-webkit-scrollbar{width:10px; height:10px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--border); border-radius:10px;}
+::-webkit-scrollbar-thumb:hover{background:var(--text-faint);}
+
+.mono{font-family:'JetBrains Mono',monospace;}
+.hidden{display:none !important;}
+
+/* -------- شاشة الدخول -------- */
+#loginScreen{
+  min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px;
+}
+.login-card{
+  width:100%; max-width:400px; background:var(--surface); border:1px solid var(--border);
+  border-radius:var(--radius-lg); padding:40px 34px; box-shadow:var(--shadow-lg);
+  animation:riseIn .5s cubic-bezier(.16,1,.3,1);
+}
+@keyframes riseIn{from{opacity:0; transform:translateY(18px) scale(.98);} to{opacity:1; transform:translateY(0) scale(1);}}
+.login-logo{
+  width:60px; height:60px; border-radius:16px; margin:0 auto 20px;
+  background:linear-gradient(135deg, var(--accent), var(--accent-2));
+  display:flex; align-items:center; justify-content:center; box-shadow:0 10px 26px var(--accent-glow);
+}
+.login-logo svg{width:30px; height:30px; stroke:#fff;}
+.login-card h1{text-align:center; font-size:1.4rem; font-weight:800; margin-bottom:6px;}
+.login-card p.sub{text-align:center; color:var(--text-dim); font-size:.88rem; margin-bottom:28px;}
+.field{margin-bottom:16px;}
+.field label{display:block; font-size:.82rem; font-weight:600; color:var(--text-dim); margin-bottom:7px;}
+.field input{
+  width:100%; padding:13px 16px; border-radius:var(--radius-sm); border:1.5px solid var(--border);
+  background:var(--surface-2); color:var(--text); font-family:'Cairo',sans-serif; font-size:.95rem;
+  transition:all .2s ease; outline:none;
+}
+.field input:focus{border-color:var(--accent); box-shadow:0 0 0 4px var(--accent-glow); background:var(--surface);}
+.btn{
+  border:none; cursor:pointer; font-family:'Cairo',sans-serif; font-weight:700; font-size:.94rem;
+  border-radius:var(--radius-sm); padding:13px 22px; transition:all .18s cubic-bezier(.16,1,.3,1);
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+}
+.btn-primary{
+  background:linear-gradient(135deg, var(--accent), var(--accent-2)); color:#fff; width:100%;
+  box-shadow:0 8px 20px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,.2);
+}
+.btn-primary:hover{transform:translateY(-2px); box-shadow:0 12px 26px var(--accent-glow);}
+.btn-primary:active{transform:translateY(0px) scale(.98);}
+.btn-secondary{
+  background:var(--surface-2); color:var(--text); border:1.5px solid var(--border);
+}
+.btn-secondary:hover{border-color:var(--accent); color:var(--accent); background:var(--surface);}
+.btn-ghost{background:transparent; color:var(--text-dim); border:1.5px solid var(--border);}
+.btn-ghost:hover{color:var(--text); border-color:var(--text-faint);}
+.btn-danger{background:linear-gradient(135deg, var(--red), #ff8285); color:#fff; box-shadow:0 8px 18px rgba(229,72,77,.3);}
+.btn-danger:hover{transform:translateY(-2px);}
+.btn-sm{padding:8px 14px; font-size:.82rem; border-radius:10px;}
+.btn:disabled{opacity:.5; cursor:not-allowed; transform:none !important;}
+.login-error{
+  background:var(--red-bg); color:var(--red); padding:11px 14px; border-radius:10px;
+  font-size:.85rem; margin-bottom:16px; text-align:center; font-weight:600;
+}
+
+/* -------- تبديل الثيم -------- */
+.theme-toggle{
+  position:fixed; top:22px; left:22px; z-index:50;
+  width:46px; height:46px; border-radius:50%; background:var(--surface); border:1px solid var(--border);
+  display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow:var(--shadow-md);
+  transition:all .25s ease;
+}
+.theme-toggle:hover{transform:rotate(20deg) scale(1.05); border-color:var(--accent);}
+.theme-toggle svg{width:20px; height:20px; stroke:var(--text);}
+
+/* -------- التطبيق الرئيسي -------- */
+#app{display:none; min-height:100vh;}
+.topbar{
+  position:sticky; top:0; z-index:40; backdrop-filter:blur(16px) saturate(160%);
+  background:color-mix(in srgb, var(--surface) 82%, transparent);
+  border-bottom:1px solid var(--border); padding:14px 28px;
+  display:flex; align-items:center; justify-content:space-between; gap:16px;
+}
+.brand{display:flex; align-items:center; gap:12px;}
+.brand-icon{
+  width:38px; height:38px; border-radius:11px; background:linear-gradient(135deg, var(--accent), var(--accent-2));
+  display:flex; align-items:center; justify-content:center; box-shadow:0 6px 16px var(--accent-glow);
+}
+.brand-icon svg{width:19px; height:19px; stroke:#fff;}
+.brand h2{font-size:1.05rem; font-weight:800;}
+.brand span{display:block; font-size:.72rem; color:var(--text-dim); font-weight:500;}
+.topbar-actions{display:flex; align-items:center; gap:10px;}
+.pulse-dot{width:8px; height:8px; border-radius:50%; background:var(--green); box-shadow:0 0 0 0 var(--green); animation:pulse 2s infinite;}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(23,166,115,.5);} 70%{box-shadow:0 0 0 7px rgba(23,166,115,0);} 100%{box-shadow:0 0 0 0 rgba(23,166,115,0);}}
+.status-pill{
+  display:flex; align-items:center; gap:7px; background:var(--green-bg); color:var(--green);
+  padding:7px 13px; border-radius:20px; font-size:.78rem; font-weight:700;
+}
+.icon-btn{
+  width:42px; height:42px; border-radius:12px; background:var(--surface-2); border:1px solid var(--border);
+  display:flex; align-items:center; justify-content:center; cursor:pointer; transition:all .2s ease;
+}
+.icon-btn:hover{border-color:var(--accent); color:var(--accent); transform:translateY(-1px);}
+.icon-btn svg{width:18px; height:18px; stroke:currentColor;}
+
+.container{max-width:1240px; margin:0 auto; padding:26px 24px 60px;}
+
+/* -------- تبويبات -------- */
+.tabs{display:flex; gap:8px; margin-bottom:26px; flex-wrap:wrap; background:var(--surface); padding:6px; border-radius:16px; border:1px solid var(--border); box-shadow:var(--shadow-sm); width:fit-content;}
+.tab-btn{
+  padding:10px 20px; border-radius:11px; border:none; background:transparent; color:var(--text-dim);
+  font-family:'Cairo',sans-serif; font-weight:700; font-size:.87rem; cursor:pointer; transition:all .2s ease;
+  display:flex; align-items:center; gap:8px;
+}
+.tab-btn svg{width:16px; height:16px;}
+.tab-btn:hover{color:var(--text);}
+.tab-btn.active{background:linear-gradient(135deg, var(--accent), var(--accent-2)); color:#fff; box-shadow:0 6px 16px var(--accent-glow);}
+.tab-panel{display:none; animation:fadeUp .35s cubic-bezier(.16,1,.3,1);}
+.tab-panel.active{display:block;}
+@keyframes fadeUp{from{opacity:0; transform:translateY(10px);} to{opacity:1; transform:translateY(0);}}
+
+/* -------- بطاقات إحصائيات -------- */
+.stats-grid{display:grid; grid-template-columns:repeat(auto-fit, minmax(220px,1fr)); gap:16px; margin-bottom:26px;}
+.stat-card{
+  background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:20px 22px;
+  box-shadow:var(--shadow-sm); position:relative; overflow:hidden; transition:transform .2s ease, box-shadow .2s ease;
+}
+.stat-card:hover{transform:translateY(-3px); box-shadow:var(--shadow-md);}
+.stat-card::before{content:''; position:absolute; inset:0 auto auto 0; width:4px; height:100%; background:var(--accent);}
+.stat-card.warn::before{background:var(--yellow);}
+.stat-card.danger::before{background:var(--red);}
+.stat-card.good::before{background:var(--green);}
+.stat-label{font-size:.78rem; color:var(--text-dim); font-weight:600; margin-bottom:8px;}
+.stat-value{font-size:1.9rem; font-weight:800; line-height:1;}
+.stat-value small{font-size:1rem; color:var(--text-dim); font-weight:600;}
+
+/* -------- بطاقة عامة -------- */
+.card{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow-sm); overflow:hidden; margin-bottom:22px;}
+.card-header{padding:20px 24px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap;}
+.card-header h3{font-size:1.05rem; font-weight:800;}
+.card-header p{font-size:.8rem; color:var(--text-dim); margin-top:3px;}
+.card-body{padding:22px 24px;}
+
+/* -------- جدول المستخدمين -------- */
+.users-table{width:100%; border-collapse:collapse;}
+.users-table th{
+  text-align:right; font-size:.75rem; text-transform:uppercase; letter-spacing:.03em; color:var(--text-faint);
+  font-weight:700; padding:0 12px 12px; border-bottom:1px solid var(--border);
+}
+.users-table td{padding:14px 12px; border-bottom:1px solid var(--border); font-size:.88rem; vertical-align:middle;}
+.users-table tr:last-child td{border-bottom:none;}
+.users-table tr{transition:background .15s ease;}
+.users-table tbody tr:hover{background:var(--surface-2);}
+.u-name{font-weight:700; display:flex; align-items:center; gap:10px;}
+.avatar{
+  width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg, var(--accent), var(--accent-2));
+  color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:.85rem; flex-shrink:0;
+}
+.badge{padding:4px 11px; border-radius:20px; font-size:.72rem; font-weight:700; white-space:nowrap;}
+.badge-active{background:var(--green-bg); color:var(--green);}
+.badge-missing{background:var(--red-bg); color:var(--red);}
+.badge-nolimit{background:var(--surface-2); color:var(--text-dim);}
+.progress-wrap{display:flex; align-items:center; gap:10px; min-width:160px;}
+.progress-track{flex:1; height:8px; background:var(--surface-2); border-radius:20px; overflow:hidden; border:1px solid var(--border);}
+.progress-fill{height:100%; border-radius:20px; background:linear-gradient(90deg, var(--green), #4ee8a8); transition:width .6s cubic-bezier(.16,1,.3,1);}
+.progress-fill.warn{background:linear-gradient(90deg, var(--yellow), #ffcf6b);}
+.progress-fill.danger{background:linear-gradient(90deg, var(--red), #ff8f92);}
+.progress-pct{font-size:.76rem; font-weight:700; color:var(--text-dim); min-width:34px;}
+.row-actions{display:flex; gap:6px; justify-content:flex-end;}
+.action-icon{
+  width:32px; height:32px; border-radius:9px; border:1px solid var(--border); background:var(--surface-2);
+  display:flex; align-items:center; justify-content:center; cursor:pointer; transition:all .15s ease; color:var(--text-dim);
+}
+.action-icon svg{width:15px; height:15px;}
+.action-icon:hover{background:var(--accent); border-color:var(--accent); color:#fff; transform:scale(1.08);}
+.action-icon.danger:hover{background:var(--red); border-color:var(--red);}
+.empty-state{text-align:center; padding:50px 20px; color:var(--text-dim);}
+.empty-state svg{width:48px; height:48px; stroke:var(--text-faint); margin-bottom:14px;}
+
+/* -------- نموذج داخل مودال -------- */
+.modal-overlay{
+  position:fixed; inset:0; background:rgba(10,12,18,.55); backdrop-filter:blur(6px); z-index:100;
+  display:flex; align-items:center; justify-content:center; padding:20px; opacity:0; pointer-events:none; transition:opacity .25s ease;
+}
+.modal-overlay.show{opacity:1; pointer-events:auto;}
+.modal-box{
+  background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); width:100%; max-width:440px;
+  box-shadow:var(--shadow-lg); transform:translateY(20px) scale(.97); transition:transform .3s cubic-bezier(.16,1,.3,1);
+  max-height:88vh; overflow-y:auto;
+}
+.modal-overlay.show .modal-box{transform:translateY(0) scale(1);}
+.modal-header{padding:22px 24px 6px; display:flex; align-items:center; justify-content:space-between;}
+.modal-header h3{font-size:1.1rem; font-weight:800;}
+.modal-close{width:32px; height:32px; border-radius:9px; display:flex; align-items:center; justify-content:center; cursor:pointer; color:var(--text-dim); background:var(--surface-2); border:1px solid var(--border);}
+.modal-close:hover{color:var(--red); border-color:var(--red);}
+.modal-body{padding:18px 24px 24px;}
+.modal-footer{padding:0 24px 24px; display:flex; gap:10px;}
+.hint{font-size:.78rem; color:var(--text-faint); margin-top:6px; line-height:1.6;}
+
+/* -------- اللوق -------- */
+.log-box{
+  background:#0d0f16; border-radius:var(--radius-sm); padding:16px 18px; max-height:440px; overflow-y:auto;
+  font-family:'JetBrains Mono',monospace; font-size:.79rem; line-height:1.85; border:1px solid var(--border);
+}
+html[data-theme="dark"] .log-box{background:#07080c;}
+.log-line{white-space:pre-wrap; word-break:break-all; color:#c9d1e0;}
+.log-line.l-warn{color:#f2b93d;}
+.log-line.l-error{color:#ff6b6f;}
+.log-line.l-action{color:#3ddc9b;}
+.log-line.l-info{color:#7c8cff;}
+
+/* -------- إعدادات -------- */
+.settings-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:16px;}
+.setting-item{background:var(--surface-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:16px 18px;}
+.setting-item label{font-size:.78rem; font-weight:700; color:var(--text-dim); display:block; margin-bottom:8px;}
+.setting-item .val{font-size:.95rem; font-weight:700; font-family:'JetBrains Mono',monospace;}
+.switch{position:relative; display:inline-block; width:46px; height:26px;}
+.switch input{opacity:0; width:0; height:0;}
+.slider-toggle{position:absolute; cursor:pointer; inset:0; background:var(--border); border-radius:30px; transition:.3s;}
+.slider-toggle:before{content:''; position:absolute; height:20px; width:20px; right:3px; bottom:3px; background:#fff; border-radius:50%; transition:.3s; box-shadow:0 2px 4px rgba(0,0,0,.2);}
+input:checked + .slider-toggle{background:var(--accent);}
+input:checked + .slider-toggle:before{transform:translateX(-20px);}
+
+/* -------- توست -------- */
+#toastHost{position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:200; display:flex; flex-direction:column; gap:10px; align-items:center;}
+.toast{
+  background:var(--surface); border:1px solid var(--border); box-shadow:var(--shadow-lg); border-radius:14px;
+  padding:13px 20px; font-size:.87rem; font-weight:700; display:flex; align-items:center; gap:10px;
+  animation:toastIn .3s cubic-bezier(.16,1,.3,1); min-width:240px;
+}
+@keyframes toastIn{from{opacity:0; transform:translateY(14px);} to{opacity:1; transform:translateY(0);}}
+.toast.success{border-color:var(--green); color:var(--green);}
+.toast.error{border-color:var(--red); color:var(--red);}
+.toast.info{border-color:var(--accent); color:var(--accent);}
+.toast svg{width:18px; height:18px; flex-shrink:0;}
+
+.spinner{width:16px; height:16px; border:2.5px solid rgba(255,255,255,.4); border-top-color:#fff; border-radius:50%; animation:spin .7s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+.footer-note{text-align:center; color:var(--text-faint); font-size:.78rem; margin-top:36px;}
+
+@media(max-width:720px){
+  .container{padding:18px 14px 50px;}
+  .topbar{padding:12px 16px;}
+  .brand h2{font-size:.92rem;}
+  .users-table{display:block; overflow-x:auto; white-space:nowrap;}
+  .tabs{width:100%; overflow-x:auto;}
+}
+</style>
+</head>
+<body>
+
+<div class="theme-toggle" id="themeToggle" title="تبديل الوضع الليلي/النهاري">
+  <svg id="themeIcon" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"></svg>
+</div>
+
+<!-- ============ شاشة تسجيل الدخول ============ -->
+<div id="loginScreen">
+  <div class="login-card">
+    <div class="login-logo">
+      <svg fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+      </svg>
+    </div>
+    <h1>SSH Quota Guard</h1>
+    <p class="sub">سجّل الدخول لإدارة حصص المستخدمين</p>
+    <div id="loginError" class="login-error hidden"></div>
+    <form id="loginForm">
+      <div class="field">
+        <label>اسم المستخدم</label>
+        <input type="text" id="loginUser" autocomplete="username" required>
+      </div>
+      <div class="field">
+        <label>كلمة المرور</label>
+        <input type="password" id="loginPass" autocomplete="current-password" required>
+      </div>
+      <button type="submit" class="btn btn-primary" id="loginBtn">دخول</button>
+    </form>
+  </div>
+</div>
+
+<!-- ============ التطبيق الرئيسي ============ -->
+<div id="app">
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+        </svg>
+      </div>
+      <div>
+        <h2>SSH Quota Guard</h2>
+        <span>لوحة تحكم إدارة الحصص</span>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <div class="status-pill"><span class="pulse-dot"></span> متصل</div>
+      <div class="icon-btn" id="refreshBtn" title="تحديث">
+        <svg fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+      </div>
+      <div class="icon-btn" id="logoutBtn" title="تسجيل الخروج">
+        <svg fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>
+      </div>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="stats-grid" id="statsGrid"></div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="users">
+        <svg fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
+        المستخدمون
+      </button>
+      <button class="tab-btn" data-tab="logs">
+        <svg fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>
+        السجل
+      </button>
+      <button class="tab-btn" data-tab="settings">
+        <svg fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.6a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        الإعدادات
+      </button>
+    </div>
+
+    <!-- ===== تبويب المستخدمين ===== -->
+    <div class="tab-panel active" id="tab-users">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>قائمة المستخدمين المراقَبين</h3>
+            <p>إدارة الحدود، التصفير، والإيقاف</p>
+          </div>
+          <div style="display:flex; gap:10px;">
+            <button class="btn btn-secondary btn-sm" id="syncRulesBtn">
+              <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+              مزامنة iptables
+            </button>
+            <button class="btn btn-secondary btn-sm" id="runGuardBtn">
+              <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              فحص الآن
+            </button>
+            <button class="btn btn-primary btn-sm" id="addUserBtn">
+              <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              إضافة مستخدم
+            </button>
+          </div>
+        </div>
+        <div class="card-body" style="padding:0;">
+          <div id="usersTableWrap"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== تبويب السجل ===== -->
+    <div class="tab-panel" id="tab-logs">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>سجل الأحداث (guard.log)</h3>
+            <p>آخر 200 سطر</p>
+          </div>
+          <button class="btn btn-secondary btn-sm" id="refreshLogsBtn">تحديث السجل</button>
+        </div>
+        <div class="card-body">
+          <div class="log-box" id="logBox">جارِ التحميل...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== تبويب الإعدادات ===== -->
+    <div class="tab-panel" id="tab-settings">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>إعدادات الأداة (settings.conf)</h3>
+            <p>القيم الحالية المحمّلة من ملف الإعدادات</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="settings-grid" id="settingsGrid"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3>تغيير بيانات دخول اللوحة</h3>
+            <p>يوزر وباسورد الدخول إلى هذه اللوحة فقط (لا علاقة بحسابات SSH)</p>
+          </div>
+        </div>
+        <div class="card-body">
+          <form id="credsForm">
+            <div class="field">
+              <label>اسم المستخدم الجديد</label>
+              <input type="text" id="newUsername" placeholder="اتركه فارغاً للإبقاء على الحالي">
+            </div>
+            <div class="field">
+              <label>كلمة المرور الجديدة</label>
+              <input type="password" id="newPassword" placeholder="6 أحرف على الأقل">
+            </div>
+            <div class="field">
+              <label>تأكيد كلمة المرور</label>
+              <input type="password" id="confirmPassword">
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:auto; padding:12px 26px;">حفظ بيانات الدخول</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <p class="footer-note">SSH Quota Guard &middot; لوحة تحكم ويب &middot; المنفذ 8001</p>
+  </div>
+</div>
+
+<div id="toastHost"></div>
+
+<!-- ===== مودال إضافة/تعديل مستخدم ===== -->
+<div class="modal-overlay" id="userModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3 id="userModalTitle">إضافة مستخدم</h3>
+      <div class="modal-close" data-close="userModal">
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </div>
+    </div>
+    <div class="modal-body">
+      <form id="userForm">
+        <div class="field">
+          <label>اسم المستخدم</label>
+          <input type="text" id="userFormUsername" required>
+          <p class="hint" id="userFormHint">يجب أن يكون المستخدم موجوداً فعلاً على النظام.</p>
+        </div>
+        <div class="field">
+          <label>الحد المسموح (ميجابايت)</label>
+          <input type="number" id="userFormLimit" min="0" required>
+          <p class="hint">استخدم 0 للمراقبة فقط بدون حظر.</p>
+        </div>
+      </form>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" style="flex:1" data-close="userModal">إلغاء</button>
+      <button class="btn btn-primary" style="flex:1" id="userFormSubmit">حفظ</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== مودال تأكيد ===== -->
+<div class="modal-overlay" id="confirmModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3 id="confirmTitle">تأكيد العملية</h3>
+      <div class="modal-close" data-close="confirmModal">
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </div>
+    </div>
+    <div class="modal-body">
+      <p id="confirmMsg" style="color:var(--text-dim); font-size:.9rem; line-height:1.7;"></p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" style="flex:1" data-close="confirmModal">إلغاء</button>
+      <button class="btn btn-danger" style="flex:1" id="confirmActionBtn">تأكيد</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== مودال حالة/تفاصيل مستخدم ===== -->
+<div class="modal-overlay" id="detailModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3 id="detailTitle">تفاصيل المستخدم</h3>
+      <div class="modal-close" data-close="detailModal">
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </div>
+    </div>
+    <div class="modal-body" id="detailBody"></div>
+  </div>
+</div>
+
+<script>
+const API = '';
+let TOKEN = localStorage.getItem('sqg_token') || '';
+let currentUsers = [];
+
+/* ---------------- الثيم ---------------- */
+const sunIcon = '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>';
+const moonIcon = '<path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>';
+function applyTheme(t){
+  document.documentElement.setAttribute('data-theme', t);
+  document.getElementById('themeIcon').innerHTML = t === 'dark' ? sunIcon : moonIcon;
+  localStorage.setItem('sqg_theme', t);
+}
+let savedTheme = localStorage.getItem('sqg_theme');
+if(!savedTheme){ savedTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }
+applyTheme(savedTheme);
+document.getElementById('themeToggle').addEventListener('click', ()=>{
+  const cur = document.documentElement.getAttribute('data-theme');
+  applyTheme(cur === 'dark' ? 'light' : 'dark');
+});
+
+/* ---------------- أدوات مساعدة ---------------- */
+function toast(msg, type='info'){
+  const host = document.getElementById('toastHost');
+  const icons = {
+    success:'<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 11-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+    error:'<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+    info:'<svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
+  };
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.innerHTML = `${icons[type]||icons.info}<span>${msg}</span>`;
+  host.appendChild(el);
+  setTimeout(()=>{ el.style.opacity='0'; el.style.transform='translateY(10px)'; setTimeout(()=>el.remove(),300); }, 3800);
+}
+
+function openModal(id){ document.getElementById(id).classList.add('show'); }
+function closeModal(id){ document.getElementById(id).classList.remove('show'); }
+document.querySelectorAll('[data-close]').forEach(el=>{
+  el.addEventListener('click', ()=> closeModal(el.dataset.close));
+});
+document.querySelectorAll('.modal-overlay').forEach(ov=>{
+  ov.addEventListener('click', (e)=>{ if(e.target===ov) ov.classList.remove('show'); });
+});
+
+async function api(path, opts={}){
+  opts.headers = Object.assign({'Content-Type':'application/json', 'Authorization':'Bearer '+TOKEN}, opts.headers||{});
+  const res = await fetch(API+path, opts);
+  if(res.status === 401){
+    doLogout();
+    throw new Error('unauthorized');
+  }
+  let data;
+  try{ data = await res.json(); }catch(e){ data = {}; }
+  if(!res.ok){ throw new Error(data.error || 'حدث خطأ غير متوقع'); }
+  return data;
+}
+
+/* ---------------- تسجيل الدخول ---------------- */
+document.getElementById('loginForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const btn = document.getElementById('loginBtn');
+  const errBox = document.getElementById('loginError');
+  errBox.classList.add('hidden');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>';
+  try{
+    const res = await fetch(API+'/api/login', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({username: document.getElementById('loginUser').value, password: document.getElementById('loginPass').value})
+    });
+    const data = await res.json();
+    if(!res.ok) throw new Error(data.error || 'بيانات الدخول غير صحيحة');
+    TOKEN = data.token;
+    localStorage.setItem('sqg_token', TOKEN);
+    showApp();
+  }catch(err){
+    errBox.textContent = err.message;
+    errBox.classList.remove('hidden');
+  }finally{
+    btn.disabled = false;
+    btn.textContent = 'دخول';
+  }
+});
+
+function doLogout(){
+  TOKEN = '';
+  localStorage.removeItem('sqg_token');
+  document.getElementById('app').style.display = 'none';
+  document.getElementById('loginScreen').style.display = 'flex';
+}
+document.getElementById('logoutBtn').addEventListener('click', doLogout);
+
+async function showApp(){
+  document.getElementById('loginScreen').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+  await refreshAll();
+}
+
+/* ---------------- تبويبات ---------------- */
+document.querySelectorAll('.tab-btn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-'+btn.dataset.tab).classList.add('active');
+    if(btn.dataset.tab === 'logs') loadLogs();
+    if(btn.dataset.tab === 'settings') loadSettings();
+  });
+});
+
+/* ---------------- تحميل المستخدمين ---------------- */
+function initials(name){ return name.slice(0,2).toUpperCase(); }
+function escapeHtml(s){ const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+
+function renderUsers(users){
+  currentUsers = users;
+  const wrap = document.getElementById('usersTableWrap');
+  if(!users.length){
+    wrap.innerHTML = `<div class="empty-state">
+      <svg fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+      <p>لا يوجد مستخدمون مراقَبون حالياً</p>
+    </div>`;
+    return;
+  }
+  let rows = users.map(u=>{
+    let pct = 0, barClass='', badgeHtml='';
+    if(u.limit_mb > 0){
+      pct = Math.min(100, Math.round((u.used_mb / u.limit_mb) * 100));
+      barClass = pct >= 100 ? 'danger' : (pct >= 90 ? 'warn' : '');
+    }
+    const statusBadge = u.exists
+      ? '<span class="badge badge-active">نشط</span>'
+      : '<span class="badge badge-missing">غير موجود</span>';
+    const limitDisplay = u.limit_mb > 0
+      ? `<div class="progress-wrap"><div class="progress-track"><div class="progress-fill ${barClass}" style="width:${pct}%"></div></div><span class="progress-pct">${pct}%</span></div>`
+      : `<span class="badge badge-nolimit">بدون حد</span>`;
+    const safeName = escapeHtml(u.username);
+    return `<tr>
+      <td><div class="u-name"><div class="avatar">${escapeHtml(initials(u.username))}</div>${safeName}</div></td>
+      <td class="mono">${u.used_mb.toFixed(1)} MB${u.limit_mb>0 ? ' / '+u.limit_mb+' MB' : ''}</td>
+      <td>${limitDisplay}</td>
+      <td>${statusBadge}</td>
+      <td>
+        <div class="row-actions">
+          <div class="action-icon" title="تفاصيل" onclick="viewDetail('${safeName}')">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </div>
+          <div class="action-icon" title="تعديل الحد" onclick="editUser('${safeName}', ${u.limit_mb})">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          </div>
+          <div class="action-icon" title="تصفير الاستهلاك" onclick="resetUser('${safeName}')">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+          </div>
+          <div class="action-icon danger" title="إيقاف المراقبة" onclick="removeUser('${safeName}')">
+            <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+          </div>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+  wrap.innerHTML = `<table class="users-table">
+    <thead><tr><th>المستخدم</th><th>الاستهلاك</th><th>النسبة</th><th>الحالة</th><th style="text-align:left">إجراءات</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
+
+  // إحصائيات
+  const total = users.length;
+  const active = users.filter(u=>u.exists).length;
+  const nearLimit = users.filter(u=> u.limit_mb>0 && (u.used_mb/u.limit_mb)>=0.9).length;
+  const totalUsedGb = users.reduce((s,u)=>s+u.used_mb,0)/1024;
+  document.getElementById('statsGrid').innerHTML = `
+    <div class="stat-card">
+      <div class="stat-label">إجمالي المستخدمين</div>
+      <div class="stat-value">${total}</div>
+    </div>
+    <div class="stat-card good">
+      <div class="stat-label">حسابات نشطة</div>
+      <div class="stat-value">${active}</div>
+    </div>
+    <div class="stat-card ${nearLimit>0?'warn':''}">
+      <div class="stat-label">قريبون من الحد</div>
+      <div class="stat-value">${nearLimit}</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">إجمالي الاستهلاك</div>
+      <div class="stat-value">${totalUsedGb.toFixed(2)} <small>GB</small></div>
+    </div>
+  `;
+}
+
+async function loadUsers(){
+  try{
+    const data = await api('/api/users');
+    renderUsers(data.users);
+  }catch(err){ toast(err.message,'error'); }
+}
+
+async function refreshAll(){
+  await loadUsers();
+}
+document.getElementById('refreshBtn').addEventListener('click', async ()=>{
+  await refreshAll();
+  toast('تم التحديث', 'success');
+});
+
+/* ---------------- إضافة/تعديل مستخدم ---------------- */
+let modalMode = 'add';
+document.getElementById('addUserBtn').addEventListener('click', ()=>{
+  modalMode = 'add';
+  document.getElementById('userModalTitle').textContent = 'إضافة مستخدم';
+  document.getElementById('userFormUsername').value = '';
+  document.getElementById('userFormUsername').disabled = false;
+  document.getElementById('userFormHint').textContent = 'يجب أن يكون المستخدم موجوداً فعلاً على النظام.';
+  document.getElementById('userFormLimit').value = '';
+  openModal('userModal');
+});
+function editUser(username, limit){
+  modalMode = 'update';
+  document.getElementById('userModalTitle').textContent = 'تعديل حد: ' + username;
+  document.getElementById('userFormUsername').value = username;
+  document.getElementById('userFormUsername').disabled = true;
+  document.getElementById('userFormHint').textContent = '';
+  document.getElementById('userFormLimit').value = limit;
+  openModal('userModal');
+}
+document.getElementById('userFormSubmit').addEventListener('click', async ()=>{
+  const username = document.getElementById('userFormUsername').value.trim();
+  const limit = document.getElementById('userFormLimit').value;
+  if(!username || limit === ''){ toast('من فضلك أكمل الحقول', 'error'); return; }
+  const btn = document.getElementById('userFormSubmit');
+  btn.disabled = true;
+  try{
+    if(modalMode === 'add'){
+      await api('/api/users', {method:'POST', body: JSON.stringify({username, limit_mb: Number(limit)})});
+      toast('تمت إضافة المستخدم بنجاح', 'success');
+    }else{
+      await api('/api/users/'+encodeURIComponent(username), {method:'PUT', body: JSON.stringify({limit_mb: Number(limit)})});
+      toast('تم تحديث الحد بنجاح', 'success');
+    }
+    closeModal('userModal');
+    await loadUsers();
+  }catch(err){ toast(err.message, 'error'); }
+  finally{ btn.disabled = false; }
+});
+
+/* ---------------- تصفير / إيقاف مستخدم ---------------- */
+let pendingAction = null;
+function askConfirm(title, msg, action){
+  document.getElementById('confirmTitle').textContent = title;
+  document.getElementById('confirmMsg').textContent = msg;
+  pendingAction = action;
+  openModal('confirmModal');
+}
+document.getElementById('confirmActionBtn').addEventListener('click', async ()=>{
+  if(pendingAction) await pendingAction();
+  closeModal('confirmModal');
+});
+
+function resetUser(username){
+  askConfirm('تصفير الاستهلاك', `سيتم تصفير عداد استهلاك "${username}" إلى صفر. هل أنت متأكد؟`, async ()=>{
+    try{ await api('/api/users/'+encodeURIComponent(username)+'/reset', {method:'POST'}); toast('تم تصفير الاستهلاك', 'success'); await loadUsers(); }
+    catch(err){ toast(err.message,'error'); }
+  });
+}
+function removeUser(username){
+  askConfirm('إيقاف المراقبة', `سيتم إيقاف مراقبة "${username}" وإزالة قواعد iptables الخاصة به (الحساب نفسه لن يُحذف). متابعة؟`, async ()=>{
+    try{ await api('/api/users/'+encodeURIComponent(username), {method:'DELETE'}); toast('تم إيقاف المراقبة', 'success'); await loadUsers(); }
+    catch(err){ toast(err.message,'error'); }
+  });
+}
+
+async function viewDetail(username){
+  document.getElementById('detailTitle').textContent = 'تفاصيل: ' + username;
+  document.getElementById('detailBody').innerHTML = '<p style="color:var(--text-dim)">جارِ التحميل...</p>';
+  openModal('detailModal');
+  try{
+    const data = await api('/api/users/'+encodeURIComponent(username));
+    const u = data.user;
+    document.getElementById('detailBody').innerHTML = `
+      <div class="settings-grid">
+        <div class="setting-item"><label>الحالة</label><div class="val">${u.exists ? 'نشط ✅' : 'غير موجود ❌'}</div></div>
+        <div class="setting-item"><label>الحد المسموح</label><div class="val">${u.limit_mb} MB</div></div>
+        <div class="setting-item"><label>الاستهلاك الحالي</label><div class="val">${u.used_mb.toFixed(2)} MB</div></div>
+        <div class="setting-item"><label>النسبة</label><div class="val">${u.limit_mb>0 ? Math.round((u.used_mb/u.limit_mb)*100)+'%' : 'بدون حد'}</div></div>
+      </div>`;
+  }catch(err){
+    document.getElementById('detailBody').innerHTML = `<p style="color:var(--red)">${err.message}</p>`;
+  }
+}
+
+/* ---------------- أزرار الصيانة ---------------- */
+document.getElementById('runGuardBtn').addEventListener('click', async (e)=>{
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  const original = btn.innerHTML;
+  btn.innerHTML = '<span class="spinner" style="border-color:rgba(0,0,0,.2); border-top-color:var(--text)"></span> جارِ الفحص...';
+  try{
+    await api('/api/run-guard', {method:'POST'});
+    toast('تم تنفيذ دورة الفحص بنجاح', 'success');
+    await loadUsers();
+  }catch(err){ toast(err.message, 'error'); }
+  finally{ btn.disabled=false; btn.innerHTML = original; }
+});
+document.getElementById('syncRulesBtn').addEventListener('click', async (e)=>{
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try{
+    await api('/api/sync-rules', {method:'POST'});
+    toast('تمت مزامنة قواعد iptables', 'success');
+  }catch(err){ toast(err.message, 'error'); }
+  finally{ btn.disabled=false; }
+});
+
+/* ---------------- السجل ---------------- */
+async function loadLogs(){
+  const box = document.getElementById('logBox');
+  box.textContent = 'جارِ التحميل...';
+  try{
+    const data = await api('/api/logs');
+    if(!data.lines.length){ box.textContent = 'لا يوجد سجل بعد.'; return; }
+    box.innerHTML = data.lines.map(l=>{
+      let cls = 'l-info';
+      if(l.includes('[WARN]')) cls='l-warn';
+      else if(l.includes('[ERROR]')) cls='l-error';
+      else if(l.includes('[ACTION]')) cls='l-action';
+      return `<div class="log-line ${cls}">${l.replace(/</g,'&lt;')}</div>`;
+    }).join('');
+    box.scrollTop = box.scrollHeight;
+  }catch(err){ box.textContent = 'تعذّر تحميل السجل: ' + err.message; }
+}
+document.getElementById('refreshLogsBtn').addEventListener('click', loadLogs);
+
+/* ---------------- الإعدادات ---------------- */
+async function loadSettings(){
+  try{
+    const data = await api('/api/settings');
+    const grid = document.getElementById('settingsGrid');
+    grid.innerHTML = Object.entries(data.settings).map(([k,v])=>`
+      <div class="setting-item">
+        <label>${k}</label>
+        <div class="val">${v}</div>
+      </div>
+    `).join('');
+  }catch(err){ toast(err.message, 'error'); }
+}
+
+document.getElementById('credsForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const newUsername = document.getElementById('newUsername').value.trim();
+  const newPassword = document.getElementById('newPassword').value;
+  const confirmPassword = document.getElementById('confirmPassword').value;
+  if(!newUsername && !newPassword){ toast('أدخل يوزر أو باسورد جديد على الأقل', 'error'); return; }
+  if(newPassword && newPassword !== confirmPassword){ toast('كلمتا المرور غير متطابقتين', 'error'); return; }
+  if(newPassword && newPassword.length < 6){ toast('كلمة المرور يجب أن تكون 6 أحرف على الأقل', 'error'); return; }
+  try{
+    await api('/api/credentials', {method:'POST', body: JSON.stringify({username:newUsername||undefined, password:newPassword||undefined})});
+    toast('تم تحديث بيانات الدخول، سيتم تسجيل خروجك الآن', 'success');
+    setTimeout(doLogout, 1500);
+  }catch(err){ toast(err.message, 'error'); }
+});
+
+/* ---------------- بدء التشغيل ---------------- */
+if(TOKEN){
+  api('/api/me').then(()=> showApp()).catch(()=>{ doLogout(); });
+}
+setInterval(()=>{ if(TOKEN && document.getElementById('app').style.display==='block'){ loadUsers(); } }, 30000);
+</script>
+</body>
+</html>
